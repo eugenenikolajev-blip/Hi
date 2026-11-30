@@ -24,7 +24,7 @@ CRM: https://claude.ai/artifact/HRXps86aVSAHhCCX8EDU7v (адрес звонил�
 | `DIALER_PASSCODE` | код доступа к звонилке (сообщить операторам) |
 | `API_KEY_SID`, `API_KEY_SECRET` | Standard API Key (создаётся один раз) |
 | `TWIML_APP_SID` | TwiML App, у которого Voice URL = `https://<домен>/voice` (POST) |
-| `CALLER_ID` | номер Twilio, с которого звоним (E.164). Сейчас американский, британского пока нет |
+| `CALLER_ID_UK`, `CALLER_ID_US` | исходящие номера: на +44 звоним с лондонского, на +1 с американского (`CALLER_ID` = запасной) |
 | `ALLOWED_PREFIXES` | `+44,+1` |
 | `ANNOUNCE_RECORDING` | `true` |
 
@@ -51,3 +51,8 @@ Console → Functions and Assets → Services → Create Service `buyers-dialer`
 добавить три функции и два asset-файла из этой папки с той же видимостью (Public/Protected),
 заполнить Environment Variables, Deploy All. Затем Voice → TwiML Apps → создать App с Voice URL
 `https://<домен>/voice`, вписать его SID в `TWIML_APP_SID` и снова Deploy All.
+
+## Установлено 30.11.2026
+
+Сервис `buyers-dialer`, адрес звонилки: https://buyers-dialer-9415.twil.io/dialer.html (TwiML App `buyers-dialer`).
+Ключи и код доступа хранятся только в переменных сервиса в Twilio.

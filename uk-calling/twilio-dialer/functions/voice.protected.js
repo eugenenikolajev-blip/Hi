@@ -1,7 +1,7 @@
 // Voice URL of the TwiML App. Twilio calls it when the dialer page connects.
 // Dials the buyer from CALLER_ID, records both sides on separate channels
 // (channel 1 = operator, channel 2 = buyer) and plays a recording notice to the buyer.
-// Env: CALLER_ID (E.164), ALLOWED_PREFIXES (e.g. "+44,+1"), ANNOUNCE_RECORDING ("true"/"false")
+// Env: CALLER_ID_UK / CALLER_ID_US (E.164; CALLER_ID as fallback), ALLOWED_PREFIXES (e.g. "+44,+1"), ANNOUNCE_RECORDING ("true"/"false")
 function toE164(raw) {
   let n = String(raw || '').replace(/\(0\)/g, '').replace(/[^\d+]/g, '');
   if (n.startsWith('00')) n = '+' + n.slice(2);
@@ -20,8 +20,9 @@ exports.handler = function (context, event, callback) {
     return callback(null, vr);
   }
 
+  const callerId = to.startsWith('+44') ? (context.CALLER_ID_UK || context.CALLER_ID) : (context.CALLER_ID_US || context.CALLER_ID);
   const dial = vr.dial({
-    callerId: context.CALLER_ID,
+    callerId,
     answerOnBridge: true,
     timeout: 30,
     record: 'record-from-answer-dual',
