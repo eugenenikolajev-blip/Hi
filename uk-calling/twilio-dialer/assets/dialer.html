@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Звонилка · Buyers CRM</title>
+<style>
+  :root{--bg:#eaeef3;--card:#f7f9fb;--fg:#1c2733;--muted:#62707f;--line:#d5dde6;--accent:#0f7a6c;--accent-fg:#fff;--bad:#c94141;--ok:#1f8a5b}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1418;--card:#161d22;--fg:#dce5ea;--muted:#8b9aa5;--line:#29343c;--accent:#34c6b1;--accent-fg:#062420;--bad:#ec7f7f;--ok:#5cc28f;color-scheme:dark}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
+  .card{width:min(420px,100%);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:grid;gap:14px}
+  h1{margin:0;font-size:20px} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+  .num{font:600 24px/1.2 "JetBrains Mono",ui-monospace,Menlo,monospace;letter-spacing:.02em}
+  .timer{font:700 36px/1 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+  .status{color:var(--muted);min-height:22px}
+  .row{display:flex;gap:8px}
+  button{flex:1;font:inherit;font-weight:600;border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;background:var(--card);color:var(--fg)}
+  button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+  button.end{background:var(--bad);border-color:var(--bad);color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  input{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+  .note{font-size:12.5px;color:var(--muted)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="card">
+  <div>
+    <h1 id="who">Звонок</h1>
+    <p class="sub" id="company"></p>
+  </div>
+  <div class="num" id="num">—</div>
+  <form id="passForm" hidden>
+    <label class="note" for="pass">Код доступа к звонилке (один раз на этом компьютере)</label>
+    <input id="pass" type="password" autocomplete="current-password">
+    <div class="row" style="margin-top:8px"><button class="go" type="submit">Продолжить</button></div>
+  </form>
+  <div class="timer" id="timer">00:00</div>
+  <div class="status" id="status">Подготовка…</div>
+  <div class="row">
+    <button class="go" id="call" disabled>Позвонить</button>
+    <button class="end" id="hang" disabled>Сбросить</button>
+  </div>
+  <div class="row"><button id="mute" disabled>Выключить микрофон</button></div>
+  <p class="note">Разговор записывается, байер слышит предупреждение о записи. После звонка вернитесь в CRM и отметьте итог в карточке лида.</p>
+</main>
+<script src="voice-sdk.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const P=new URLSearchParams(location.search);
+const to=P.get('to')||'',operator=P.get('operator')||'operator';
+$('num').textContent=to||'номер не передан';
+$('who').textContent=P.get('name')||P.get('company')||'Звонок';
+$('company').textContent=[P.get('name')?P.get('company'):'',P.get('product')].filter(Boolean).join(' · ');
+let device,call,tick,t0;
+const st=t=>$('status').textContent=t;
+function getPass(){try{return localStorage.getItem('dialer-pass')||''}catch(e){return''}}
+function setPass(v){try{localStorage.setItem('dialer-pass',v)}catch(e){}}
+async function token(){
+  const r=await fetch('token?passcode='+encodeURIComponent(getPass())+'&operator='+encodeURIComponent(operator));
+  if(r.status===401){throw Object.assign(new Error('Неверный код доступа'),{code:401})}
+  if(!r.ok)throw new Error('Сервер звонилки ответил '+r.status);
+  return (await r.json()).token;
+}
+async function init(){
+  if(!getPass()){$('passForm').hidden=false;st('Введите код доступа.');return}
+  try{
+    const t=await token();
+    device=new Twilio.Device(t,{codecPreferences:['opus','pcmu'],closeProtection:true});
+    device.on('tokenWillExpire',async()=>device.updateToken(await token()));
+    device.on('error',e=>st('Ошибка: '+e.message));
+    $('call').disabled=!to;st(to?'Готово. Нажмите «Позвонить».':'Нет номера.');
+    if(to&&P.get('auto')!=='0')dial();
+  }catch(e){
+    if(e.code===401){setPass('');$('passForm').hidden=false}
+    st(e.message);
+  }
+}
+$('passForm').onsubmit=e=>{e.preventDefault();setPass($('pass').value.trim());$('passForm').hidden=true;init()};
+async function dial(){
+  if(!device||call)return;
+  try{
+    st('Набор '+to+'…');$('call').disabled=true;
+    call=await device.connect({params:{To:to,lead:P.get('lead')||'',product:P.get('product')||'',operator}});
+    $('hang').disabled=false;$('mute').disabled=false;
+    call.on('accept',()=>{st('Соединено. Идёт запись.');t0=Date.now();tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500)});
+    ['disconnect','cancel','reject'].forEach(ev=>call.on(ev,end));
+    call.on('error',e=>{st('Ошибка: '+e.message);end()});
+  }catch(e){st('Не удалось позвонить: '+e.message+'. Разрешите доступ к микрофону и нажмите «Позвонить».');$('call').disabled=false;call=null}
+}
+function end(){clearInterval(tick);call=null;$('hang').disabled=true;$('mute').disabled=true;$('mute').textContent='Выключить микрофон';$('call').disabled=!to;st('Звонок завершён. Отметьте итог в CRM.')}
+$('call').onclick=dial;
+$('hang').onclick=()=>call&&call.disconnect();
+$('mute').onclick=()=>{if(!call)return;const m=!call.isMuted();call.mute(m);$('mute').textContent=m?'Включить микрофон':'Выключить микрофон'};
+init();
+</script>
+</body>
+</html>
