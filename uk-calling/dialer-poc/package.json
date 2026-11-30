@@ -1,0 +1,20 @@
+{
+  "name": "uk-dialer-poc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser dialer on Twilio Voice for UK buyer calls: recording + transcription + Apollo call sync",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "apollo-sync": "node apollo-sync.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@twilio/voice-sdk": "^2.19.0",
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3",
+    "twilio": "^5.13.1"
+  }
+}
