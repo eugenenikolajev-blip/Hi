@@ -5,26 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Звонилка · Buyers CRM</title>
 <style>
-  :root{--bg:#eaeef3;--card:#f7f9fb;--fg:#1c2733;--muted:#62707f;--line:#d5dde6;--accent:#0f7a6c;--accent-fg:#fff;--bad:#c94141;--ok:#1f8a5b}
-  @media (prefers-color-scheme:dark){:root{--bg:#0f1418;--card:#161d22;--fg:#dce5ea;--muted:#8b9aa5;--line:#29343c;--accent:#34c6b1;--accent-fg:#062420;--bad:#ec7f7f;--ok:#5cc28f;color-scheme:dark}}
+  :root{--bg:#eaeef3;--card:#f7f9fb;--fg:#1c2733;--muted:#62707f;--line:#d5dde6;--accent:#0f7a6c;--accent-fg:#fff;--bad:#c94141;--ok:#1f8a5b;--warn:#b7791f;--soft:#dcefeb}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1418;--card:#161d22;--fg:#dce5ea;--muted:#8b9aa5;--line:#29343c;--accent:#34c6b1;--accent-fg:#062420;--bad:#ec7f7f;--ok:#5cc28f;--warn:#e2b35a;--soft:#123632;color-scheme:dark}}
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
-  .card{width:min(420px,100%);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:grid;gap:14px}
-  h1{margin:0;font-size:20px} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
-  .num{font:600 24px/1.2 "JetBrains Mono",ui-monospace,Menlo,monospace;letter-spacing:.02em}
-  .timer{font:700 36px/1 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;display:grid;place-items:start center}
+  .wrap{width:min(980px,100%);display:grid;gap:14px;grid-template-columns:minmax(0,420px) minmax(0,1fr);align-items:start}
+  .single .wrap{grid-template-columns:minmax(0,420px);justify-content:center}
+  @media (max-width:820px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:12px;min-width:0}
+  h1{margin:0;font-size:20px;overflow-wrap:anywhere} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+  .num{font:600 22px/1.2 "JetBrains Mono",ui-monospace,Menlo,monospace}
+  .timer{font:700 34px/1 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
   .status{color:var(--muted);min-height:22px}
-  .row{display:flex;gap:8px}
-  button{flex:1;font:inherit;font-weight:600;border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;background:var(--card);color:var(--fg)}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button{flex:1;font:inherit;font-weight:600;border:1px solid var(--line);border-radius:10px;padding:11px;cursor:pointer;background:var(--card);color:var(--fg);min-width:120px}
   button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
   button.end{background:var(--bad);border-color:var(--bad);color:#fff}
+  button.vm{border-color:var(--warn);color:var(--warn)}
   button:disabled{opacity:.45;cursor:default}
-  input{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+  .outs{display:flex;flex-wrap:wrap;gap:6px}
+  .outs button{flex:0 1 auto;min-width:0;padding:7px 10px;font-size:13px}
+  .outs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+  input,textarea{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+  textarea{min-height:56px;resize:vertical}
   .note{font-size:12.5px;color:var(--muted)}
+  .q{display:grid;gap:4px;max-height:70vh;overflow:auto}
+  .q div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px}
+  .q div.cur{background:var(--soft);font-weight:600}
+  .q div.done{color:var(--muted)}
+  .q span:last-child{white-space:nowrap}
+  .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;background:var(--accent)}
   [hidden]{display:none!important}
 </style>
 </head>
 <body>
+<div class="wrap">
 <main class="card">
   <div>
     <h1 id="who">Звонок</h1>
@@ -42,57 +57,138 @@
     <button class="go" id="call" disabled>Позвонить</button>
     <button class="end" id="hang" disabled>Сбросить</button>
   </div>
-  <div class="row"><button id="mute" disabled>Выключить микрофон</button></div>
-  <p class="note">Разговор записывается, байер слышит предупреждение о записи. После звонка вернитесь в CRM и отметьте итог в карточке лида.</p>
+  <div class="row">
+    <button class="vm" id="vm" disabled title="Проиграть записанное голосовое на автоответчик и перейти дальше">Оставить голосовое</button>
+    <button id="mute" disabled>Выкл. микрофон</button>
+  </div>
+  <section id="powerBox" hidden style="display:grid;gap:10px">
+    <div class="note">Итог разговора (если говорили с человеком):</div>
+    <div class="outs" id="outs">
+      <button type="button" data-o="interest">Интерес</button><button type="button" data-o="callback">Перезвонить</button>
+      <button type="button" data-o="talked">Разговор</button><button type="button" data-o="not_interested">Нет интереса</button>
+      <button type="button" data-o="gatekeeper">Секретарь</button><button type="button" data-o="wrong">Неверный номер</button>
+    </div>
+    <textarea id="noteIn" placeholder="Заметка: имя байера, email, что прислать"></textarea>
+    <div class="row">
+      <button class="go" id="next">Дальше</button>
+      <button id="pause">Пауза</button>
+      <button id="skip">Пропустить</button>
+    </div>
+  </section>
+  <p class="note" id="foot">Разговор записывается. После звонка отметьте итог в CRM.</p>
 </main>
+<aside class="card" id="queueCard" hidden>
+  <div class="row" style="justify-content:space-between;align-items:baseline"><strong>Автодозвон</strong><span class="note" id="qcount"></span></div>
+  <div class="prog"><i id="qprog" style="width:0"></i></div>
+  <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoVm" style="width:auto"> Автоматически оставлять голосовое на автоответчик (США)</label>
+  <div class="q" id="queue"></div>
+</aside>
+</div>
 <script src="voice-sdk.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const P=new URLSearchParams(location.search);
-const to=P.get('to')||'',operator=P.get('operator')||'operator';
-$('num').textContent=to||'номер не передан';
-$('who').textContent=P.get('name')||P.get('company')||'Звонок';
-$('company').textContent=[P.get('name')?P.get('company'):'',P.get('product')].filter(Boolean).join(' · ');
-let device,call,tick,t0;
+const operator=P.get('operator')||'operator';
+let queue=[];
+try{const h=new URLSearchParams(location.hash.slice(1));const q=h.get('q');if(q){queue=JSON.parse(decodeURIComponent(escape(atob(q.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){queue=[]}
+const power=queue.length>0;
+if(!power)document.body.classList.add('single');
+let idx=0,device,call,tick,t0,outcome='',paused=false,timerNext=null,callSid='',dropped=false,pendingNext=false;
 const st=t=>$('status').textContent=t;
 function getPass(){try{return localStorage.getItem('dialer-pass')||''}catch(e){return''}}
 function setPass(v){try{localStorage.setItem('dialer-pass',v)}catch(e){}}
+try{$('autoVm').checked=localStorage.getItem('dialer-autovm')!=='0'}catch(e){$('autoVm').checked=true}
+$('autoVm').onchange=()=>{try{localStorage.setItem('dialer-autovm',$('autoVm').checked?'1':'0')}catch(e){}};
+const cur=()=>power?queue[idx]:{p:P.get('to')||'',n:P.get('name')||'',o:P.get('company')||'',i:P.get('lead')||'',c:P.get('col')||'',g:P.get('c')||'',pr:P.get('product')||''};
+
+function show(){
+  const l=cur()||{};
+  $('num').textContent=l.p||'—';
+  $('who').textContent=l.n||l.o||'Звонок';
+  $('company').textContent=[l.n?l.o:'',l.g].filter(Boolean).join(' · ');
+  if(power){
+    $('queueCard').hidden=false;$('powerBox').hidden=false;
+    $('foot').textContent='Итоги автодозвона сохраняются в Twilio; Claude переносит их в CRM.';
+    $('qcount').textContent=`${Math.min(idx+1,queue.length)} из ${queue.length}`;
+    $('qprog').style.width=(100*idx/queue.length)+'%';
+    $('queue').innerHTML=queue.map((x,i)=>`<div class="${i===idx?'cur':i<idx?'done':''}"><span>${esc(x.n||x.o)}${x.n&&x.o?' · '+esc(x.o):''}</span><span>${esc(x.res||'')}</span></div>`).join('');
+    const c=$('queue').children[idx];if(c)c.scrollIntoView({block:'nearest'});
+  }
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function token(){
   const r=await fetch('token?passcode='+encodeURIComponent(getPass())+'&operator='+encodeURIComponent(operator));
-  if(r.status===401){throw Object.assign(new Error('Неверный код доступа'),{code:401})}
+  if(r.status===401)throw Object.assign(new Error('Неверный код доступа'),{code:401});
   if(!r.ok)throw new Error('Сервер звонилки ответил '+r.status);
   return (await r.json()).token;
 }
 async function init(){
+  show();
   if(!getPass()){$('passForm').hidden=false;st('Введите код доступа.');return}
   try{
     const t=await token();
     device=new Twilio.Device(t,{codecPreferences:['opus','pcmu'],closeProtection:true});
     device.on('tokenWillExpire',async()=>device.updateToken(await token()));
     device.on('error',e=>st('Ошибка: '+e.message));
-    $('call').disabled=!to;st(to?'Готово. Нажмите «Позвонить».':'Нет номера.');
-    if(to&&P.get('auto')!=='0')dial();
-  }catch(e){
-    if(e.code===401){setPass('');$('passForm').hidden=false}
-    st(e.message);
-  }
+    const l=cur();$('call').disabled=!(l&&l.p);
+    st(l&&l.p?(power?'Готово. Нажмите «Позвонить», чтобы начать автодозвон.':'Готово.'):'Нет номера.');
+    if(!power&&l&&l.p&&P.get('auto')!=='0')dial();
+  }catch(e){if(e.code===401){setPass('');$('passForm').hidden=false}st(e.message)}
 }
 $('passForm').onsubmit=e=>{e.preventDefault();setPass($('pass').value.trim());$('passForm').hidden=true;init()};
+
 async function dial(){
-  if(!device||call)return;
+  const l=cur();if(!device||call||!l||!l.p)return;
+  clearTimeout(timerNext);outcome='';dropped=false;callSid='';$('noteIn').value='';
+  for(const b of $('outs').children)b.setAttribute('aria-pressed','false');
+  const amd=l.p.startsWith('+1')&&$('autoVm').checked?'auto':'manual';
   try{
-    st('Набор '+to+'…');$('call').disabled=true;
-    call=await device.connect({params:{To:to,lead:P.get('lead')||'',product:P.get('product')||'',operator}});
+    st('Набор '+l.p+'…');$('call').disabled=true;$('timer').textContent='00:00';
+    call=await device.connect({params:{To:l.p,amd,lead:l.i||'',product:l.pr||'',operator}});
     $('hang').disabled=false;$('mute').disabled=false;
-    call.on('accept',()=>{st('Соединено. Идёт запись.');t0=Date.now();tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500)});
-    ['disconnect','cancel','reject'].forEach(ev=>call.on(ev,end));
-    call.on('error',e=>{st('Ошибка: '+e.message);end()});
+    call.on('accept',c=>{callSid=(c&&c.parameters&&c.parameters.CallSid)||(call&&call.parameters&&call.parameters.CallSid)||'';$('vm').disabled=false;
+      st(amd==='auto'?'Соединено. Если это автоответчик, голосовое оставится само.':'Соединено. Идёт запись.');
+      t0=Date.now();tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500)});
+    ['disconnect','cancel','reject'].forEach(ev=>call.on(ev,()=>ended(ev)));
+    call.on('error',e=>{st('Ошибка: '+e.message);ended('error')});
   }catch(e){st('Не удалось позвонить: '+e.message+'. Разрешите доступ к микрофону и нажмите «Позвонить».');$('call').disabled=false;call=null}
 }
-function end(){clearInterval(tick);call=null;$('hang').disabled=true;$('mute').disabled=true;$('mute').textContent='Выключить микрофон';$('call').disabled=!to;st('Звонок завершён. Отметьте итог в CRM.')}
-$('call').onclick=dial;
+function ended(ev){
+  clearInterval(tick);const talked=t0?Math.floor((Date.now()-t0)/1000):0;t0=0;call=null;
+  $('hang').disabled=true;$('mute').disabled=true;$('vm').disabled=true;$('mute').textContent='Выкл. микрофон';
+  if(!power){$('call').disabled=false;st('Звонок завершён. Отметьте итог в CRM.');return}
+  if(pendingNext){pendingNext=false;next();return}
+  st(outcome?'Звонок завершён. Нажмите «Дальше».':'Звонок завершён. Отметьте итог или нажмите «Дальше» (через 5 с автоматически).');
+  if(!outcome&&!paused)timerNext=setTimeout(next,5000);
+}
+async function log(){
+  const l=cur();if(!l)return;
+  const res=outcome||(dropped?'voicemail':'');
+  l.res=!callSid?'пропущен':({interest:'интерес',callback:'перезвонить',talked:'разговор',not_interested:'нет интереса',gatekeeper:'секретарь',wrong:'неверный',voicemail:'голосовое'})[res]||'набран';
+  const body=new URLSearchParams({passcode:getPass(),callSid,lead:l.i||'',col:l.c||'',to:l.p,name:l.n||'',company:l.o||'',country:l.g||'',product:l.pr||'',outcome:res,note:$('noteIn').value.trim(),operator,voicemail:dropped?'1':''});
+  try{await fetch('log',{method:'POST',body})}catch(e){}
+}
+async function next(){
+  clearTimeout(timerNext);if(call){pendingNext=true;call.disconnect();return}
+  await log();idx++;show();
+  if(idx>=queue.length){st('Список закончился. Скажите Claude перенести итоги в CRM.');$('call').disabled=true;$('qprog').style.width='100%';return}
+  if(!paused)setTimeout(dial,1200);else{$('call').disabled=false;st('Пауза. Нажмите «Позвонить», чтобы продолжить.')}
+}
+$('call').onclick=()=>{paused=false;$('pause').textContent='Пауза';dial()};
 $('hang').onclick=()=>call&&call.disconnect();
-$('mute').onclick=()=>{if(!call)return;const m=!call.isMuted();call.mute(m);$('mute').textContent=m?'Включить микрофон':'Выключить микрофон'};
+$('mute').onclick=()=>{if(!call)return;const m=!call.isMuted();call.mute(m);$('mute').textContent=m?'Вкл. микрофон':'Выкл. микрофон'};
+$('vm').onclick=async()=>{
+  if(!callSid){st('Звонок ещё не соединён.');return}
+  $('vm').disabled=true;st('Оставляю голосовое…');
+  try{const r=await fetch('drop',{method:'POST',body:new URLSearchParams({passcode:getPass(),callSid})});
+    if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);
+    dropped=true;st('Голосовое проигрывается. Можно переходить дальше.');if(call)call.disconnect();
+  }catch(e){st('Не удалось оставить голосовое: '+e.message);$('vm').disabled=false}
+};
+$('outs').onclick=e=>{const b=e.target.closest('button[data-o]');if(!b)return;outcome=b.dataset.o;clearTimeout(timerNext);for(const x of $('outs').children)x.setAttribute('aria-pressed',x===b)};
+$('next').onclick=next;
+$('skip').onclick=()=>{outcome=outcome||'';next()};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза';if(paused)clearTimeout(timerNext);else if(!call)next()};
 init();
 </script>
 </body>

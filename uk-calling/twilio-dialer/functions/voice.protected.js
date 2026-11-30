@@ -27,7 +27,16 @@ exports.handler = function (context, event, callback) {
     timeout: 30,
     record: 'record-from-answer-dual',
   });
-  const attrs = String(context.ANNOUNCE_RECORDING || 'true') === 'true' ? { url: '/announce' } : {};
+  // amd: "auto" = detect answering machine and drop the recorded voicemail automatically;
+  // anything else = operator decides (manual "Оставить голосовое" button in the dialer).
+  const attrs = {};
+  if (String(event.amd || '') === 'auto') {
+    attrs.machineDetection = 'DetectMessageEnd';
+    attrs.amdStatusCallback = `https://${context.DOMAIN_NAME}/amd`;
+    attrs.amdStatusCallbackMethod = 'POST';
+  } else if (String(context.ANNOUNCE_RECORDING || 'true') === 'true') {
+    attrs.url = '/announce';
+  }
   dial.number(attrs, to);
   return callback(null, vr);
 };
