@@ -40,7 +40,10 @@
   .cb{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px}
   .q .due{color:var(--warn);font-size:12px}
   .q div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px}
-  .q div.cur{background:var(--soft);font-weight:600}
+  .q div{cursor:pointer}
+  .q div:hover{background:var(--soft)}
+  .q div.cur{background:var(--soft);font-weight:600;box-shadow:inset 3px 0 0 var(--accent)}
+  .q div.nextpos span:first-child::before{content:"▶ ";color:var(--accent)}
   .q div.done{color:var(--muted)}
   .q span:last-child{white-space:nowrap}
   .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;background:var(--accent)}
@@ -99,6 +102,7 @@
     </div>
     <div class="row">
       <button class="go" id="next">Дальше</button>
+      <button id="save" title="Сохранить исправленный итог, заметку и дату перезвона">Сохранить</button>
       <button id="pause">Пауза</button>
       <button id="skip">Пропустить</button>
     </div>
@@ -121,13 +125,13 @@ let queue=[];
 try{const h=new URLSearchParams(location.hash.slice(1));const q=h.get('q');if(q){queue=JSON.parse(decodeURIComponent(escape(atob(q.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){queue=[]}
 const power=queue.length>0;
 if(!power)document.body.classList.add('single');
-let idx=0,device,call,tick,t0,outcome='',paused=false,timerNext=null,callSid='',dropped=false,pendingNext=false;
+let idx=0,sel=0,device,call,tick,t0,outcome='',paused=false,timerNext=null,callSid='',dropped=false,pendingNext=false;
 const st=t=>$('status').textContent=t;
 function getPass(){try{return localStorage.getItem('dialer-pass')||''}catch(e){return''}}
 function setPass(v){try{localStorage.setItem('dialer-pass',v)}catch(e){}}
 try{$('autoVm').checked=localStorage.getItem('dialer-autovm')!=='0'}catch(e){$('autoVm').checked=true}
 $('autoVm').onchange=()=>{try{localStorage.setItem('dialer-autovm',$('autoVm').checked?'1':'0')}catch(e){}};
-const cur=()=>power?queue[idx]:{p:P.get('to')||'',n:P.get('name')||'',o:P.get('company')||'',i:P.get('lead')||'',c:P.get('col')||'',g:P.get('c')||'',pr:P.get('product')||''};
+const cur=()=>power?queue[sel]:{p:P.get('to')||'',n:P.get('name')||'',o:P.get('company')||'',i:P.get('lead')||'',c:P.get('col')||'',g:P.get('c')||'',pr:P.get('product')||''};
 
 function show(){
   const l=cur()||{};
@@ -139,8 +143,9 @@ function show(){
     $('foot').textContent='Итоги автодозвона сохраняются в Twilio; Claude переносит их в CRM.';
     $('qcount').textContent=`${Math.min(idx+1,queue.length)} из ${queue.length}`;
     $('qprog').style.width=(100*idx/queue.length)+'%';
-    $('queue').innerHTML=queue.map((x,i)=>`<div class="${i===idx?'cur':i<idx?'done':''}"><span>${esc(x.n||x.o)}${x.n&&x.o?' · '+esc(x.o):''}</span><span>${esc(x.res||'')}${!x.res&&x.d?`<span class="due">по плану ${esc(x.d.slice(5,10).split('-').reverse().join('.'))}${x.d.length>10?' '+esc(x.d.slice(11,16)):''}</span>`:''}</span></div>`).join('');
-    const c=$('queue').children[idx];if(c)c.scrollIntoView({block:'nearest'});
+    $('queue').innerHTML=queue.map((x,i)=>`<div data-i="${i}" title="Открыть: исправить итог или позвонить ещё раз" class="${[i===sel?'cur':'',i<idx&&i!==sel?'done':'',i===idx&&sel!==idx?'nextpos':''].join(' ')}"><span>${esc(x.n||x.o)}${x.n&&x.o?' · '+esc(x.o):''}</span><span>${esc(x.res||'')}${!x.res&&x.d?`<span class="due">по плану ${esc(x.d.slice(5,10).split('-').reverse().join('.'))}${x.d.length>10?' '+esc(x.d.slice(11,16)):''}</span>`:''}</span></div>`).join('');
+    const c=$('queue').children[sel];if(c)c.scrollIntoView({block:'nearest'});
+    $('save').hidden=!(cur()&&cur().callSid);
   }
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -186,21 +191,27 @@ function ended(ev){
   $('hang').disabled=true;$('mute').disabled=true;$('vm').disabled=true;$('mute').textContent='Выкл. микрофон';
   if(!power){$('call').disabled=false;st('Звонок завершён. Отметьте итог в CRM.');return}
   if(pendingNext){pendingNext=false;next();return}
+  if(sel!==idx){st('Звонок завершён. Отметьте итог и нажмите «Сохранить», а «Дальше» вернёт к очереди.');show();return}
   st(outcome?'Звонок завершён. Нажмите «Дальше».':'Звонок завершён. Отметьте итог или нажмите «Дальше» (через 5 с автоматически).');
   if(!outcome&&!paused)timerNext=setTimeout(next,5000);
 }
 async function log(){
   const l=cur();if(!l)return;
   const res=outcome||(dropped?'voicemail':'');
-  const next=$('cbDate').value?($('cbDate').value+($('cbTime').value?'T'+$('cbTime').value:'')):'';
+  let next=$('cbDate').value?($('cbDate').value+($('cbTime').value?'T'+$('cbTime').value:'')):'';
+  const hadNext=l.next;l.callSid=callSid;l.outcome=outcome;l.note=$('noteIn').value.trim();l.next=next;l.dropped=dropped;
+  if(!next&&hadNext)next='none'; // operator cleared an earlier callback date
   l.res=!callSid?'пропущен':({interest:'интерес',callback:'перезвонить',talked:'разговор',not_interested:'нет интереса',gatekeeper:'секретарь',wrong:'неверный',voicemail:'голосовое'})[res]||'набран';
   const body=new URLSearchParams({passcode:getPass(),callSid,lead:l.i||'',col:l.c||'',to:l.p,name:l.n||'',company:l.o||'',country:l.g||'',product:l.pr||'',outcome:res,note:$('noteIn').value.trim(),operator,voicemail:dropped?'1':'',next,tz:Intl.DateTimeFormat().resolvedOptions().timeZone||''});
-  if(next)l.res=(l.res?l.res+' · ':'')+'перезв. '+next.slice(5,10).split('-').reverse().join('.');
+  if(next&&next!=='none')l.res=(l.res?l.res+' · ':'')+'перезв. '+next.slice(5,10).split('-').reverse().join('.');
   try{await fetch('log',{method:'POST',body})}catch(e){}
 }
 async function next(){
   clearTimeout(timerNext);if(call){pendingNext=true;call.disconnect();return}
-  await log();idx++;show();
+  if(sel!==idx){await log();sel=idx;resetForm();show();
+    if(idx>=queue.length){st('Список закончился.');$('call').disabled=true;return}
+    st('Вернулись к очереди.');if(!paused)setTimeout(dial,1200);else $('call').disabled=false;return}
+  await log();idx++;sel=idx;show();
   if(idx>=queue.length){st('Список закончился. Скажите Claude перенести итоги в CRM.');$('call').disabled=true;$('qprog').style.width='100%';return}
   if(!paused)setTimeout(dial,1200);else{$('call').disabled=false;st('Пауза. Нажмите «Позвонить», чтобы продолжить.')}
 }
@@ -242,6 +253,23 @@ function setCb(v){$('cbDate').value=v||'';if(!v)$('cbTime').value='';for(const x
 $('cbQuick').onclick=e=>{const b=e.target.closest('button[data-d]');if(!b)return;clearTimeout(timerNext);const n=Number(b.dataset.d);setCb(n?addDays(n):'');if(n)b.setAttribute('aria-pressed','true')};
 $('cbDate').onchange=()=>{clearTimeout(timerNext);setCb($('cbDate').value)};
 $('cbTime').onchange=()=>clearTimeout(timerNext);
+function resetForm(){outcome='';dropped=false;callSid='';$('noteIn').value='';setCb('');$('digits').textContent='';for(const b of $('outs').children)b.setAttribute('aria-pressed','false')}
+function loadItem(x){
+  resetForm();outcome=x.outcome||'';dropped=!!x.dropped;callSid=x.callSid||'';$('noteIn').value=x.note||'';
+  for(const b of $('outs').children)b.setAttribute('aria-pressed',String(b.dataset.o===outcome));
+  if(x.next){setCb(x.next.slice(0,10));$('cbTime').value=x.next.length>10?x.next.slice(11,16):''}
+}
+$('queue').onclick=e=>{
+  const d=e.target.closest('div[data-i]');if(!d)return;
+  if(call){st('Сначала завершите текущий звонок.');return}
+  clearTimeout(timerNext);const i=Number(d.dataset.i);
+  if(sel===idx&&i!==idx&&callSid&&!queue[idx].callSid){queue[idx].callSid=callSid;queue[idx].outcome=outcome;queue[idx].note=$('noteIn').value.trim();queue[idx].dropped=dropped;log()}
+  sel=i;const x=queue[i];loadItem(x);show();$('call').disabled=!x.p;$('timer').textContent='00:00';
+  if(i===idx)st('Текущий контакт очереди. Нажмите «Позвонить».');
+  else if(x.callSid)st(`Прошлый звонок: ${x.res||'набран'}. Исправьте итог, заметку или дату и нажмите «Сохранить» — или «Позвонить», чтобы набрать снова. «Дальше» вернёт к очереди.`);
+  else st('По этому контакту ещё не звонили. «Позвонить» наберёт его сейчас, «Дальше» вернёт к очереди.');
+};
+$('save').onclick=async()=>{await log();show();st('Сохранено. Изменения попадут в CRM при ближайшем переносе.')};
 $('next').onclick=next;
 $('skip').onclick=()=>{outcome=outcome||'';next()};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза';if(paused)clearTimeout(timerNext);else if(!call)next()};

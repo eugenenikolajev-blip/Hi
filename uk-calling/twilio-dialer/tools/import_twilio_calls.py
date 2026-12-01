@@ -53,7 +53,7 @@ for it in pages('https://sync.twilio.com/v1/Services/default/Maps/buyers_calls/I
 crm = {}
 for f in glob.glob(os.path.join(a.crm_calls, '**', '*.json'), recursive=True):
     d = json.load(open(f)); crm[os.path.basename(f)[:-5]] = (d.get('data', d), d.get('version', 1))
-done = {d.get('twilio_call_sid') for d, _ in crm.values() if d.get('twilio_call_sid')}
+done = {d.get('twilio_call_sid'): (i, d, v) for i, (d, v) in crm.items() if d.get('twilio_call_sid')}
 manual = [(i, d, v) for i, (d, v) in crm.items() if d.get('source') == 'manual']
 
 byphone = {}
@@ -74,7 +74,7 @@ have_tasks = {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(a.crm_tas
 for k, s0 in sync.items():
     if not s0.get('next') or not s0.get('lead'):
         continue
-    tid = 'task_' + re.sub(r'[^A-Za-z0-9_-]', '', k)
+    tid = 'task_' + re.sub(r'[^A-Za-z0-9_-]', '', k) + '_' + hashlib.sha1(s0['next'].encode()).hexdigest()[:8]  # new doc when the date changes
     if tid in have_tasks:
         continue
     json.dump({'lead_id': s0['lead'], 'lead_col': s0.get('col', ''), 'lead_name': s0.get('name', ''), 'company': s0.get('company', ''),
@@ -84,6 +84,14 @@ for k, s0 in sync.items():
     stats['tasks'] += 1
 for p in parents:
     if p['sid'] in done:
+        # Operator corrected the outcome or note later in the dialer: update the CRM call
+        i, d, v = done[p['sid']]; s1 = sync.get(p['sid'], {})
+        data = {}
+        if s1.get('outcome') and s1['outcome'] not in ('test',) and s1['outcome'] != d.get('outcome'): data['outcome'] = s1['outcome']
+        if s1.get('note') and s1['note'] != d.get('notes'): data['notes'] = s1['note']
+        if data:
+            json.dump({'version': v, 'data': data}, open(os.path.join(a.out, 'update', i + '.json'), 'w'), ensure_ascii=False)
+            stats['merged'] += 1
         continue
     if p.get('status') in ('queued', 'ringing', 'in-progress'):
         stats['skipped_in_progress'] += 1; continue
