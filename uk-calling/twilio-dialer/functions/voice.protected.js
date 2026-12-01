@@ -10,7 +10,7 @@ function toE164(raw) {
   return n;
 }
 
-exports.handler = function (context, event, callback) {
+exports.handler = async function (context, event, callback) {
   const vr = new Twilio.twiml.VoiceResponse();
   const to = toE164(event.To);
   const allowed = String(context.ALLOWED_PREFIXES || '+44').split(',').map((s) => s.trim()).filter(Boolean);
@@ -38,5 +38,14 @@ exports.handler = function (context, event, callback) {
     attrs.url = '/announce';
   }
   dial.number(attrs, to);
+  // Remember which CRM lead this call belongs to (Twilio Sync map "buyers_calls", key = operator call SID),
+  // so Claude can attach the call and its recording to the right lead without guessing by phone number.
+  try {
+    const clip = (v, n) => String(v || '').slice(0, n);
+    const data = { lead: clip(event.lead, 80), col: clip(event.col, 40), to, name: clip(event.name, 120), company: clip(event.company, 160),
+      country: clip(event.country, 8), product: clip(event.product, 30), operator: clip(event.operator, 60), mode: clip(event.mode, 10), at: new Date().toISOString() };
+    const map = context.getTwilioClient().sync.v1.services('default').syncMaps('buyers_calls');
+    await map.syncMapItems.create({ key: String(event.CallSid), data });
+  } catch (e) { /* never block the call because of logging */ }
   return callback(null, vr);
 };

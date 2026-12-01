@@ -18,7 +18,12 @@ exports.handler = async function (context, event, callback) {
   try {
     try { await sync.syncMaps.create({ uniqueName: 'buyers_calls' }); } catch (e) { /* already exists */ }
     try { await sync.syncMaps('buyers_calls').syncMapItems.create({ key, data }); }
-    catch (e) { await sync.syncMaps('buyers_calls').syncMapItems(key).update({ data }); }
+    catch (e) {
+      const prev = await sync.syncMaps('buyers_calls').syncMapItems(key).fetch().then((x) => x.data || {}).catch(() => ({}));
+      const merged = { ...prev };
+      for (const [k, v] of Object.entries(data)) if (v) merged[k] = v;
+      await sync.syncMaps('buyers_calls').syncMapItems(key).update({ data: merged });
+    }
     res.setBody({ ok: true });
   } catch (e) {
     res.setStatusCode(500); res.setBody({ error: e.message });

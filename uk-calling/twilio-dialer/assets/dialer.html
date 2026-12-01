@@ -144,7 +144,7 @@ async function dial(){
   const amd=l.p.startsWith('+1')&&$('autoVm').checked?'auto':'manual';
   try{
     st('Набор '+l.p+'…');$('call').disabled=true;$('timer').textContent='00:00';
-    call=await device.connect({params:{To:l.p,amd,lead:l.i||'',product:l.pr||'',operator}});
+    call=await device.connect({params:{To:l.p,amd,lead:l.i||'',col:l.c||'',name:l.n||'',company:l.o||'',country:l.g||'',product:l.pr||'',operator,mode:power?'power':'single'}});
     $('hang').disabled=false;$('mute').disabled=false;
     call.on('accept',c=>{callSid=(c&&c.parameters&&c.parameters.CallSid)||(call&&call.parameters&&call.parameters.CallSid)||'';$('vm').disabled=false;
       st(amd==='auto'?'Соединено. Если это автоответчик, голосовое оставится само.':'Соединено. Идёт запись.');
