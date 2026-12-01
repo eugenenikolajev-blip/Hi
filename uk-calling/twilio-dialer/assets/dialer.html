@@ -145,7 +145,8 @@ try{const h=new URLSearchParams(location.hash.slice(1));const q=h.get('q');if(q)
 let one=null;
 try{const h=new URLSearchParams(location.hash.slice(1));const o=h.get('one');if(o){one=JSON.parse(decodeURIComponent(escape(atob(o.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){one=null}
 // A long queue comes through the clipboard (the Claude desktop app cannot open long links): #clip=1
-const clipMode=!queue.length&&!one&&new URLSearchParams(location.hash.slice(1)).get('clip')==='1';
+// Also when opened with no number at all: Windows may drop the #part of a link handed over by the desktop app.
+const clipMode=!queue.length&&!one&&!P.get('to');
 const power=queue.length>0;
 if(!power)document.body.classList.add('single');
 let idx=0,sel=0,device,call,tick,t0,outcome='',paused=false,timerNext=null,callSid='',dropped=false,pendingNext=false;
