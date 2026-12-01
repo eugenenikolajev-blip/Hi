@@ -57,6 +57,7 @@
   .q span:last-child{white-space:nowrap}
   .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;background:var(--accent)}
   [hidden]{display:none!important}
+.clip{border:1px dashed var(--line,#bbb);border-radius:10px;padding:12px;margin:8px 0;display:grid;gap:8px}.clip[hidden]{display:none}.clip textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px;border-radius:8px;border:1px solid var(--line,#bbb);background:transparent;color:inherit}
 </style>
 </head>
 <body>
@@ -69,6 +70,12 @@
   <div class="num" id="num">—</div>
   <section class="hist" id="hist" hidden>
     <details id="histDet" open><summary>История лида <span class="note" id="histCount"></span></summary><div id="histBody"></div></details>
+  </section>
+  <section class="clip" id="clipBox" hidden>
+    <b>Вставьте список из CRM</b>
+    <p class="note">CRM скопировала список лидов в буфер обмена. Нажмите <b>Ctrl+V</b> на этой странице (на Mac ⌘V) или кнопку ниже.</p>
+    <div class="row"><button class="go" id="clipBtn" type="button">Вставить из буфера</button></div>
+    <textarea id="clipTa" rows="2" placeholder="…или вставьте сюда" aria-label="Список из CRM"></textarea>
   </section>
   <form id="passForm" hidden>
     <label class="note" for="pass">Код доступа к звонилке (один раз на этом компьютере)</label>
@@ -137,6 +144,8 @@ let queue=[];
 try{const h=new URLSearchParams(location.hash.slice(1));const q=h.get('q');if(q){queue=JSON.parse(decodeURIComponent(escape(atob(q.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){queue=[]}
 let one=null;
 try{const h=new URLSearchParams(location.hash.slice(1));const o=h.get('one');if(o){one=JSON.parse(decodeURIComponent(escape(atob(o.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){one=null}
+// A long queue comes through the clipboard (the Claude desktop app cannot open long links): #clip=1
+const clipMode=!queue.length&&!one&&new URLSearchParams(location.hash.slice(1)).get('clip')==='1';
 const power=queue.length>0;
 if(!power)document.body.classList.add('single');
 let idx=0,sel=0,device,call,tick,t0,outcome='',paused=false,timerNext=null,callSid='',dropped=false,pendingNext=false;
@@ -315,7 +324,20 @@ $('save').onclick=async()=>{await log();show();st('Сохранено. Изме�
 $('next').onclick=next;
 $('skip').onclick=()=>{outcome=outcome||'';next()};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза';if(paused)clearTimeout(timerNext);else if(!call)next()};
-init();
+function takeClip(t){
+  t=String(t||'').trim();if(!t.startsWith('BCQ1:'))return false;
+  const b=t.slice(5).replace(/[^A-Za-z0-9_-]/g,'');
+  try{const q=JSON.parse(decodeURIComponent(escape(atob(b.replace(/-/g,'+').replace(/_/g,'/')))));if(!Array.isArray(q)||!q.length)return false}catch(e){return false}
+  location.hash='q='+b;location.reload();return true;
+}
+const NOCLIP='В буфере нет списка из CRM. Нажмите «Автодозвон» в CRM ещё раз (или «Скопировать список ещё раз»).';
+if(clipMode){
+  $('clipBox').hidden=false;st('Ждём список из CRM: нажмите Ctrl+V.');
+  document.addEventListener('paste',e=>{const t=(e.clipboardData||window.clipboardData).getData('text');e.preventDefault();if(!takeClip(t))st(NOCLIP)});
+  $('clipTa').addEventListener('input',()=>{if($('clipTa').value&&!takeClip($('clipTa').value))st(NOCLIP)});
+  $('clipBtn').onclick=()=>{if(!navigator.clipboard||!navigator.clipboard.readText){st('Нажмите Ctrl+V на этой странице.');return}
+    navigator.clipboard.readText().then(t=>{if(!takeClip(t))st(NOCLIP)},()=>st('Браузер не дал прочитать буфер. Нажмите Ctrl+V на этой странице.'))};
+}else init();
 </script>
 </body>
 </html>
