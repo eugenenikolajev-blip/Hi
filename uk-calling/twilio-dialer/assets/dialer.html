@@ -30,6 +30,15 @@
   textarea{min-height:56px;resize:vertical}
   .note{font-size:12.5px;color:var(--muted)}
   .q{display:grid;gap:4px;max-height:70vh;overflow:auto}
+  .hist{border:1px solid var(--line);border-radius:10px;padding:10px;max-height:320px;overflow:auto}
+  .hist summary{cursor:pointer;font-weight:600;font-size:14px}
+  .hist .blk{margin-top:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .hist .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-top:10px}
+  .hist .hc{border-top:1px solid var(--line);padding:6px 0;font-size:13px;display:grid;gap:2px}
+  .hist .hc:first-of-type{border-top:0}
+  .hist .hm{color:var(--muted);font-size:12px}
+  .hist .task{border:1px solid var(--warn);color:var(--warn);border-radius:8px;padding:6px 8px;margin-top:8px;font-size:13px}
+  .hist a{color:var(--accent)}
   .pad{display:grid;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px}
   .padHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
   .digits{font:600 16px/1 ui-monospace,Menlo,monospace;letter-spacing:.12em;min-height:16px;overflow-wrap:anywhere}
@@ -58,6 +67,9 @@
     <p class="sub" id="company"></p>
   </div>
   <div class="num" id="num">—</div>
+  <section class="hist" id="hist" hidden>
+    <details id="histDet" open><summary>История лида <span class="note" id="histCount"></span></summary><div id="histBody"></div></details>
+  </section>
   <form id="passForm" hidden>
     <label class="note" for="pass">Код доступа к звонилке (один раз на этом компьютере)</label>
     <input id="pass" type="password" autocomplete="current-password">
@@ -123,6 +135,8 @@ const P=new URLSearchParams(location.search);
 const operator=P.get('operator')||'operator';
 let queue=[];
 try{const h=new URLSearchParams(location.hash.slice(1));const q=h.get('q');if(q){queue=JSON.parse(decodeURIComponent(escape(atob(q.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){queue=[]}
+let one=null;
+try{const h=new URLSearchParams(location.hash.slice(1));const o=h.get('one');if(o){one=JSON.parse(decodeURIComponent(escape(atob(o.replace(/-/g,'+').replace(/_/g,'/')))))}}catch(e){one=null}
 const power=queue.length>0;
 if(!power)document.body.classList.add('single');
 let idx=0,sel=0,device,call,tick,t0,outcome='',paused=false,timerNext=null,callSid='',dropped=false,pendingNext=false;
@@ -131,13 +145,15 @@ function getPass(){try{return localStorage.getItem('dialer-pass')||''}catch(e){r
 function setPass(v){try{localStorage.setItem('dialer-pass',v)}catch(e){}}
 try{$('autoVm').checked=localStorage.getItem('dialer-autovm')!=='0'}catch(e){$('autoVm').checked=true}
 $('autoVm').onchange=()=>{try{localStorage.setItem('dialer-autovm',$('autoVm').checked?'1':'0')}catch(e){}};
-const cur=()=>power?queue[sel]:{p:P.get('to')||'',n:P.get('name')||'',o:P.get('company')||'',i:P.get('lead')||'',c:P.get('col')||'',g:P.get('c')||'',pr:P.get('product')||''};
+const single={p:P.get('to')||'',n:P.get('name')||'',o:P.get('company')||'',i:P.get('lead')||'',c:P.get('col')||'',g:P.get('c')||'',pr:P.get('product')||'',...(one||{})};
+const cur=()=>power?queue[sel]:single;
 
 function show(){
   const l=cur()||{};
   $('num').textContent=l.p||'—';
   $('who').textContent=l.n||l.o||'Звонок';
   $('company').textContent=[l.n?l.o:'',l.g].filter(Boolean).join(' · ');
+  renderHist(l);
   if(power){
     $('queueCard').hidden=false;$('powerBox').hidden=false;
     $('foot').textContent='Итоги автодозвона сохраняются в Twilio; Claude переносит их в CRM.';
@@ -147,6 +163,31 @@ function show(){
     const c=$('queue').children[sel];if(c)c.scrollIntoView({block:'nearest'});
     $('save').hidden=!(cur()&&cur().callSid);
   }
+}
+const OUTL={interest:'Интерес',callback:'Перезвонить',talked:'Разговор',not_interested:'Нет интереса',gatekeeper:'Секретарь',wrong:'Неверный номер',voicemail:'Голосовое / автоответчик',no_answer:'Не дозвонился'};
+const SRC={apollo:'Apollo',twilio:'звонилка',manual:'CRM'};
+const fmtT=t=>{if(!t)return'';const d=new Date(t);return isNaN(d)?String(t).slice(0,16):d.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
+const fmtD=s=>{s=Number(s)||0;return s?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):''};
+const fresh={};
+async function loadFresh(l){
+  if(!l||!l.i||fresh[l.i]||!getPass())return;fresh[l.i]={loading:true,items:[]};
+  try{const r=await fetch('history?passcode='+encodeURIComponent(getPass())+'&lead='+encodeURIComponent(l.i));const j=await r.json();fresh[l.i]={items:j.items||[]}}catch(e){fresh[l.i]={items:[]}}
+  if(cur()&&cur().i===l.i)renderHist(cur());
+}
+function renderHist(l){
+  const h=l.h||{};const known=new Set((h.c||[]).map(c=>c.sid).filter(Boolean));
+  const extra=((fresh[l.i]||{}).items||[]).filter(x=>!known.has(x.sid)&&x.sid!==callSid).map(x=>({t:x.at,o:x.outcome||(x.voicemail?'voicemail':''),s:'twilio',n:x.note,op:x.operator,nx:x.next,live:1}));
+  const calls=[...extra,...(h.c||[])].sort((a,b)=>String(b.t).localeCompare(String(a.t)));
+  let html='';
+  if(h.task)html+=`<div class="task">Задача: перезвонить ${esc(h.task.due.slice(8,10)+'.'+h.task.due.slice(5,7)+(h.task.due.length>10?' '+h.task.due.slice(11,16):''))}${h.task.by?' · '+esc(h.task.by):''}${h.task.note?'<br>'+esc(h.task.note):''}</div>`;
+  if(h.title||h.cat)html+=`<div class="blk">${esc([h.title,h.cat].filter(Boolean).join(' · '))}</div>`;
+  if(h.notes)html+=`<div class="lbl">Заметки</div><div class="blk">${esc(h.notes)}</div>`;
+  if(h.brief)html+=`<details><summary class="lbl" style="font-weight:500">Справка перед звонком</summary><div class="blk">${esc(h.brief)}</div></details>`;
+  html+=`<div class="lbl">Звонки (${calls.length})</div>`;
+  html+=calls.length?calls.map(c=>`<div class="hc"><div><b>${esc(OUTL[c.o]||c.o||'—')}</b> <span class="hm">${esc(fmtT(c.t))}${c.d?' · '+esc(fmtD(c.d)):''} · ${esc(SRC[c.s]||c.s||'')}${c.op?' · '+esc(c.op):''}${c.live?' · ещё не в CRM':''}</span></div>${c.n?`<div>${esc(c.n)}</div>`:''}${c.nx&&c.nx!=='none'?`<div class="hm">перезвонить ${esc(c.nx.slice(8,10)+'.'+c.nx.slice(5,7))}</div>`:''}${/^https:\/\//.test(c.r||'')?`<div><a href="${esc(c.r)}" target="_blank" rel="noopener">Слушать запись</a></div>`:''}</div>`).join(''):'<div class="hm">Звонков ещё не было.</div>';
+  $('histBody').innerHTML=html;$('histCount').textContent=calls.length?`· ${calls.length} зв.`:'';
+  $('hist').hidden=!(l&&(l.h||l.i));
+  loadFresh(l);
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function token(){
@@ -205,6 +246,7 @@ async function log(){
   const body=new URLSearchParams({passcode:getPass(),callSid,lead:l.i||'',col:l.c||'',to:l.p,name:l.n||'',company:l.o||'',country:l.g||'',product:l.pr||'',outcome:res,note:$('noteIn').value.trim(),operator,voicemail:dropped?'1':'',next,tz:Intl.DateTimeFormat().resolvedOptions().timeZone||''});
   if(next&&next!=='none')l.res=(l.res?l.res+' · ':'')+'перезв. '+next.slice(5,10).split('-').reverse().join('.');
   try{await fetch('log',{method:'POST',body})}catch(e){}
+  if(l.i)delete fresh[l.i];
 }
 async function next(){
   clearTimeout(timerNext);if(call){pendingNext=true;call.disconnect();return}
