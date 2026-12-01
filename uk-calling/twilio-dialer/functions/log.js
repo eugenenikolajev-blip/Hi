@@ -12,7 +12,7 @@ exports.handler = async function (context, event, callback) {
     lead: clip(event.lead, 80), col: clip(event.col, 40), to: clip(event.to, 20), name: clip(event.name, 120),
     company: clip(event.company, 160), country: clip(event.country, 8), product: clip(event.product, 30),
     outcome: clip(event.outcome, 30), note: clip(event.note, 2000), operator: clip(event.operator, 60),
-    voicemail: clip(event.voicemail, 10), at: new Date().toISOString(),
+    voicemail: clip(event.voicemail, 10), next: clip(event.next, 16), tz: clip(event.tz, 40), at: new Date().toISOString(),
   };
   const sync = context.getTwilioClient().sync.v1.services('default');
   try {

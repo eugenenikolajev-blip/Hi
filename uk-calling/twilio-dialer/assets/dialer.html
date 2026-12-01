@@ -30,6 +30,8 @@
   textarea{min-height:56px;resize:vertical}
   .note{font-size:12.5px;color:var(--muted)}
   .q{display:grid;gap:4px;max-height:70vh;overflow:auto}
+  .cb{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px}
+  .q .due{color:var(--warn);font-size:12px}
   .q div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px}
   .q div.cur{background:var(--soft);font-weight:600}
   .q div.done{color:var(--muted)}
@@ -69,6 +71,15 @@
       <button type="button" data-o="gatekeeper">Секретарь</button><button type="button" data-o="wrong">Неверный номер</button>
     </div>
     <textarea id="noteIn" placeholder="Заметка: имя байера, email, что прислать"></textarea>
+    <div class="cb">
+      <div class="note">Перезвонить:</div>
+      <div class="outs" id="cbQuick">
+        <button type="button" data-d="1">Завтра</button><button type="button" data-d="2">Через 2 дня</button>
+        <button type="button" data-d="7">Через неделю</button><button type="button" data-d="0">Не нужно</button>
+      </div>
+      <div class="row" style="flex-wrap:nowrap"><input id="cbDate" type="date" aria-label="Дата"><input id="cbTime" type="time" aria-label="Время (необязательно)"></div>
+      <div class="note" id="cbHint">Лид попадёт в «Прозвон на сегодня» в CRM в этот день.</div>
+    </div>
     <div class="row">
       <button class="go" id="next">Дальше</button>
       <button id="pause">Пауза</button>
@@ -111,7 +122,7 @@ function show(){
     $('foot').textContent='Итоги автодозвона сохраняются в Twilio; Claude переносит их в CRM.';
     $('qcount').textContent=`${Math.min(idx+1,queue.length)} из ${queue.length}`;
     $('qprog').style.width=(100*idx/queue.length)+'%';
-    $('queue').innerHTML=queue.map((x,i)=>`<div class="${i===idx?'cur':i<idx?'done':''}"><span>${esc(x.n||x.o)}${x.n&&x.o?' · '+esc(x.o):''}</span><span>${esc(x.res||'')}</span></div>`).join('');
+    $('queue').innerHTML=queue.map((x,i)=>`<div class="${i===idx?'cur':i<idx?'done':''}"><span>${esc(x.n||x.o)}${x.n&&x.o?' · '+esc(x.o):''}</span><span>${esc(x.res||'')}${!x.res&&x.d?`<span class="due">по плану ${esc(x.d.slice(5,10).split('-').reverse().join('.'))}${x.d.length>10?' '+esc(x.d.slice(11,16)):''}</span>`:''}</span></div>`).join('');
     const c=$('queue').children[idx];if(c)c.scrollIntoView({block:'nearest'});
   }
 }
@@ -139,7 +150,7 @@ $('passForm').onsubmit=e=>{e.preventDefault();setPass($('pass').value.trim());$(
 
 async function dial(){
   const l=cur();if(!device||call||!l||!l.p)return;
-  clearTimeout(timerNext);outcome='';dropped=false;callSid='';$('noteIn').value='';
+  clearTimeout(timerNext);outcome='';dropped=false;callSid='';$('noteIn').value='';setCb('');
   for(const b of $('outs').children)b.setAttribute('aria-pressed','false');
   const amd=l.p.startsWith('+1')&&$('autoVm').checked?'auto':'manual';
   try{
@@ -164,8 +175,10 @@ function ended(ev){
 async function log(){
   const l=cur();if(!l)return;
   const res=outcome||(dropped?'voicemail':'');
+  const next=$('cbDate').value?($('cbDate').value+($('cbTime').value?'T'+$('cbTime').value:'')):'';
   l.res=!callSid?'пропущен':({interest:'интерес',callback:'перезвонить',talked:'разговор',not_interested:'нет интереса',gatekeeper:'секретарь',wrong:'неверный',voicemail:'голосовое'})[res]||'набран';
-  const body=new URLSearchParams({passcode:getPass(),callSid,lead:l.i||'',col:l.c||'',to:l.p,name:l.n||'',company:l.o||'',country:l.g||'',product:l.pr||'',outcome:res,note:$('noteIn').value.trim(),operator,voicemail:dropped?'1':''});
+  const body=new URLSearchParams({passcode:getPass(),callSid,lead:l.i||'',col:l.c||'',to:l.p,name:l.n||'',company:l.o||'',country:l.g||'',product:l.pr||'',outcome:res,note:$('noteIn').value.trim(),operator,voicemail:dropped?'1':'',next,tz:Intl.DateTimeFormat().resolvedOptions().timeZone||''});
+  if(next)l.res=(l.res?l.res+' · ':'')+'перезв. '+next.slice(5,10).split('-').reverse().join('.');
   try{await fetch('log',{method:'POST',body})}catch(e){}
 }
 async function next(){
@@ -185,7 +198,14 @@ $('vm').onclick=async()=>{
     dropped=true;st('Голосовое проигрывается. Можно переходить дальше.');if(call)call.disconnect();
   }catch(e){st('Не удалось оставить голосовое: '+e.message);$('vm').disabled=false}
 };
-$('outs').onclick=e=>{const b=e.target.closest('button[data-o]');if(!b)return;outcome=b.dataset.o;clearTimeout(timerNext);for(const x of $('outs').children)x.setAttribute('aria-pressed',x===b)};
+$('outs').onclick=e=>{const b=e.target.closest('button[data-o]');if(!b)return;outcome=b.dataset.o;clearTimeout(timerNext);for(const x of $('outs').children)x.setAttribute('aria-pressed',x===b);
+  if(outcome==='callback'&&!$('cbDate').value)setCb(addDays(1))};
+function addDays(n){const d=new Date();d.setDate(d.getDate()+n);if(n>0){while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()+1)}return d.toISOString().slice(0,10)}
+function setCb(v){$('cbDate').value=v||'';if(!v)$('cbTime').value='';for(const x of $('cbQuick').children)x.setAttribute('aria-pressed','false');
+  $('cbHint').textContent=v?('Перезвонить '+new Date(v+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+'. Лид попадёт в «Прозвон на сегодня» в CRM.'):'Лид попадёт в «Прозвон на сегодня» в CRM в выбранный день.'}
+$('cbQuick').onclick=e=>{const b=e.target.closest('button[data-d]');if(!b)return;clearTimeout(timerNext);const n=Number(b.dataset.d);setCb(n?addDays(n):'');if(n)b.setAttribute('aria-pressed','true')};
+$('cbDate').onchange=()=>{clearTimeout(timerNext);setCb($('cbDate').value)};
+$('cbTime').onchange=()=>clearTimeout(timerNext);
 $('next').onclick=next;
 $('skip').onclick=()=>{outcome=outcome||'';next()};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза';if(paused)clearTimeout(timerNext);else if(!call)next()};

@@ -6,6 +6,7 @@ TWILIO_ACCOUNT_SID. Reads the CRM's existing calls from --crm-calls (an Artifact
 collection). Writes:
   <out>/new/<doc_id>.json      new call documents ("set")
   <out>/update/<doc_id>.json   {"version": N, "data": {...}} merges into calls the operator already saved by hand
+  <out>/tasks/<doc_id>.json    new callback tasks ("set" into the "tasks" collection)
 Nothing is printed that contains secrets.
 """
 import argparse, base64, glob, hashlib, hmac, json, os, re, urllib.parse, urllib.request
@@ -15,6 +16,7 @@ from email.utils import parsedate_to_datetime
 ap = argparse.ArgumentParser()
 ap.add_argument('--since', required=True, help='ISO date/time, UTC')
 ap.add_argument('--crm-calls', required=True)
+ap.add_argument('--crm-tasks', default='', help='ArtifactData out_dir of the "tasks" collection')
 ap.add_argument('--out', required=True)
 ap.add_argument('--keydir')
 ap.add_argument('--domain', default='buyers-dialer-9415.twil.io')
@@ -63,14 +65,33 @@ for d0 in a.leads:
             if ph and pk(ph) not in byphone:
                 byphone[pk(ph)] = {'lead': os.path.basename(f)[:-5], 'col': col, 'name': (d.get('first_name', '') + ' ' + d.get('last_name', '')).strip(),
                                    'company': d.get('company', ''), 'country': d.get('country', ''), 'product': (d.get('products') or ['uniconf'])[0]}
-os.makedirs(os.path.join(a.out, 'new'), exist_ok=True); os.makedirs(os.path.join(a.out, 'update'), exist_ok=True)
+for sub in ('new', 'update', 'tasks'):
+    os.makedirs(os.path.join(a.out, sub), exist_ok=True)
 for f in glob.glob(os.path.join(a.out, '*', '*.json')): os.remove(f)
-stats = {'calls': 0, 'new': 0, 'merged': 0, 'skipped_in_progress': 0}
+stats = {'calls': 0, 'new': 0, 'merged': 0, 'skipped_in_progress': 0, 'waiting_for_outcome': 0, 'tasks': 0}
+# Callback tasks set in the power dialer ("Перезвонить"), one document per call
+have_tasks = {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(a.crm_tasks, '**', '*.json'), recursive=True)} if a.crm_tasks else set()
+for k, s0 in sync.items():
+    if not s0.get('next') or not s0.get('lead'):
+        continue
+    tid = 'task_' + re.sub(r'[^A-Za-z0-9_-]', '', k)
+    if tid in have_tasks:
+        continue
+    json.dump({'lead_id': s0['lead'], 'lead_col': s0.get('col', ''), 'lead_name': s0.get('name', ''), 'company': s0.get('company', ''),
+               'due': s0['next'], 'tz': s0.get('tz', ''), 'note': s0.get('note', ''), 'outcome': s0.get('outcome', ''),
+               'set_at': s0.get('at', ''), 'set_by': s0.get('operator', ''), 'source': 'dialer', 'call_sid': k},
+              open(os.path.join(a.out, 'tasks', tid + '.json'), 'w'), ensure_ascii=False)
+    stats['tasks'] += 1
 for p in parents:
     if p['sid'] in done:
         continue
     if p.get('status') in ('queued', 'ringing', 'in-progress'):
         stats['skipped_in_progress'] += 1; continue
+    s_raw = sync.get(p['sid'], {})
+    if s_raw.get('mode') == 'power' and 'outcome' not in s_raw:
+        ended = parsedate_to_datetime(p['end_time']) if p.get('end_time') else None
+        if ended and datetime.now(timezone.utc) - ended < timedelta(minutes=15):
+            stats['waiting_for_outcome'] += 1; continue  # operator has not pressed «Дальше» yet
     stats['calls'] += 1
     kids = get(f"{B}/Calls.json?ParentCallSid={p['sid']}&PageSize=5").get('calls', [])
     kid = kids[0] if kids else {}
